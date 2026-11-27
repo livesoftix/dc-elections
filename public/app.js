@@ -176,7 +176,7 @@ function registerView() {
     <form class="panel form" id="enroll-form" ${pendingEnrollment ? '' : 'hidden'}>
       <h3>Biometric enrollment</h3>
       <p class="note">Tap the sensor and keep your finger on it until the circle finishes. ${state.biometricMode === 'demo' ? 'DEMO: this simulates a scan and requires admin login.' : 'A finished scan authenticates this member.'}</p>
-      <button class="sensor" id="enroll-sensor" type="button" aria-label="Start biometric enrollment"></button>
+      <button class="sensor" id="enroll-sensor" type="button">Scan finger</button>
       <p id="enroll-status" class="note" role="status">Ready to scan.</p>
       <input type="hidden" name="voterId" value="${esc(pendingEnrollment?.voterId || '')}" />
     </form>`);
@@ -196,7 +196,7 @@ function voteView() {
         <p class="urdu">پہلے بائیومیٹرک تصدیق</p>
         ${alerts()}
         ${field('CNIC', 'cnic', '', 'inputmode="numeric" placeholder="35202-1234567-1" required')}
-        <button class="sensor" id="verify-sensor" type="button" aria-label="Scan biometric"></button>
+        <button class="sensor" id="verify-sensor" type="button">Scan finger</button>
         <p class="note">Enter the CNIC, tap the sensor, and keep your finger there until the scan finishes. ${state.biometricMode === 'demo' ? 'DEMO scan: no fingerprint is verified; admin login required.' : 'A finished scan opens the ballot.'}</p>
       </form>
     </section>`;
@@ -646,21 +646,14 @@ document.body.addEventListener('submit', async (event) => {
 });
 
 function sensorScan(button) {
-  return new Promise((resolve, reject) => {
-    const started = Date.now();
-    button.classList.add('scan');
-    const timer = window.setTimeout(() => finish(true), 1200);
-    const cancel = () => {
-      if (Date.now() - started < 1200) finish(false);
-    };
-    function finish(ok) {
-      clearTimeout(timer);
-      window.removeEventListener('pointerup', cancel);
+  button.textContent = 'Scanning…';
+  button.classList.add('scan');
+  return new Promise((resolve) => {
+    window.setTimeout(() => {
       button.classList.remove('scan');
-      if (ok) resolve();
-      else reject(new Error('Biometric scan cancelled. Keep your finger on the sensor until it finishes.'));
-    }
-    window.addEventListener('pointerup', cancel);
+      button.textContent = 'Scan finger';
+      resolve();
+    }, 900);
   });
 }
 
