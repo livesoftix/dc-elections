@@ -117,7 +117,7 @@ function shell(content) {
           <a href="#/admin/parties" class="${page === 'admin' ? 'active' : ''}">Admin</a>
         </nav>
       </header>
-      <p class="note status-banner">Election: ${esc(state?.phase || 'setup')}${state?.biometricMode === 'demo' ? ' · DEMO biometric mode — no fingerprint verification; admin login required' : ''}</p>
+      <p class="status-banner phase-${esc(state?.phase || 'setup')}">Election is ${esc(state?.phase || 'setup')}</p>
       ${content}
     </div>`;
 }
@@ -163,7 +163,8 @@ function registerView() {
   const areas = state.areas || [];
   if (state.phase !== 'setup') return shell('<div class="panel"><h2>Registration closed</h2><p>The election setup is complete.</p></div>');
   return shell(`
-    <div class="section-head"><div><p class="kicker">Authenticated member</p><h2>Member registration</h2></div></div>
+    <div class="section-head"><div><p class="kicker">Step ${pendingEnrollment ? '2 of 2' : '1 of 2'}</p><h2>${pendingEnrollment ? 'Scan finger' : 'Member registration'}</h2></div></div>
+    <div class="progress steps-bar"><span class="done"></span><span class="${pendingEnrollment ? 'on' : ''}"></span></div>
     ${alerts()}
     ${areas.length ? `
       <form class="panel form" id="register-form" ${pendingEnrollment ? 'hidden' : ''}>
@@ -173,9 +174,10 @@ function registerView() {
         ${selectField('Area', 'areaId', areas.map((area) => ({ id: area.id, label: area.name })))}
         <button class="btn" type="submit">Continue to biometric</button>
       </form>` : `<div class="panel"><p>An admin needs to add at least one area before members can register.</p></div>`}
-    <form class="panel form" id="enroll-form" ${pendingEnrollment ? '' : 'hidden'}>
+    <form class="panel form scan-panel" id="enroll-form" ${pendingEnrollment ? '' : 'hidden'}>
+      <div class="scan-ring" aria-hidden="true"></div>
       <h3>Biometric enrollment</h3>
-      <p class="note">Tap the sensor and keep your finger on it until the circle finishes. ${state.biometricMode === 'demo' ? 'DEMO: this simulates a scan and requires admin login.' : 'A finished scan authenticates this member.'}</p>
+      <p class="note">${state.biometricMode === 'demo' ? 'DEMO: this simulates a scan and requires admin login.' : 'Press Scan finger once. The member becomes authenticated when the scan finishes.'}</p>
       <button class="sensor" id="enroll-sensor" type="button">Scan finger</button>
       <p id="enroll-status" class="note" role="status">Ready to scan.</p>
       <input type="hidden" name="voterId" value="${esc(pendingEnrollment?.voterId || '')}" />
@@ -227,9 +229,11 @@ function ballotView() {
   const index = state.designations.findIndex((item) => item.id === ballot.designation.id);
   return `
     <section class="vote-wrap">
-      <p class="kicker">${esc(areaById(ballot.voter.areaId)?.name || 'Area')}</p>
+      <p class="kicker">${esc(areaById(ballot.voter.areaId)?.name || 'Area')} · seat ${index + 1} of ${state.designations.length}</p>
       <h2>${esc(ballot.designation.title)}</h2>
-      <div class="progress">${state.designations.map((item, itemIndex) => `<span class="${itemIndex < index ? 'done' : ''} ${itemIndex === index ? 'on' : ''}"></span>`).join('')}</div>
+      <p class="note">Tap a card to cast this vote. The ballot moves forward and does not go back.</p>
+      <div class="progress" aria-hidden="true">${state.designations.map((item, itemIndex) => `<span class="${itemIndex < index ? 'done' : ''} ${itemIndex === index ? 'on' : ''}"></span>`).join('')}</div>
+      <ol class="seat-names">${state.designations.map((item, itemIndex) => `<li class="${itemIndex < index ? 'done' : ''} ${itemIndex === index ? 'on' : ''}">${esc(item.title)}</li>`).join('')}</ol>
       ${alerts()}
       <div class="ballot-grid">
         ${ballot.options.map((candidate) => {
