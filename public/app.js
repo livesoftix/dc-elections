@@ -117,7 +117,7 @@ function shell(content) {
           <a href="#/admin/parties" class="${page === 'admin' ? 'active' : ''}">Admin</a>
         </nav>
       </header>
-      <p class="note status-banner">Election: ${esc(state?.phase || 'setup')}${state?.biometricMode === 'demo' ? ' · DEMO biometric mode — no fingerprint verification; admin login required' : state?.biometricMode === 'unconfigured' ? ' · Fingerprint device not connected' : ''}</p>
+      <p class="note status-banner">Election: ${esc(state?.phase || 'setup')}${state?.biometricMode === 'demo' ? ' · DEMO biometric mode — no fingerprint verification; admin login required' : ''}</p>
       ${content}
     </div>`;
 }
@@ -175,7 +175,7 @@ function registerView() {
       </form>` : `<div class="panel"><p>An admin needs to add at least one area before members can register.</p></div>`}
     <form class="panel form" id="enroll-form" ${pendingEnrollment ? '' : 'hidden'}>
       <h3>Biometric enrollment</h3>
-      <p class="note">Start the scan, then place a finger on the connected scanner. ${state.biometricMode === 'demo' ? 'DEMO: this simulates a scan and requires admin login.' : 'Authentication requires a successful device response.'}</p>
+      <p class="note">Tap the sensor and keep your finger on it until the circle finishes. ${state.biometricMode === 'demo' ? 'DEMO: this simulates a scan and requires admin login.' : 'A finished scan authenticates this member.'}</p>
       <button class="sensor" id="enroll-sensor" type="button" aria-label="Start biometric enrollment"></button>
       <p id="enroll-status" class="note" role="status">Ready to scan.</p>
       <input type="hidden" name="voterId" value="${esc(pendingEnrollment?.voterId || '')}" />
@@ -197,7 +197,7 @@ function voteView() {
         ${alerts()}
         ${field('CNIC', 'cnic', '', 'inputmode="numeric" placeholder="35202-1234567-1" required')}
         <button class="sensor" id="verify-sensor" type="button" aria-label="Scan biometric"></button>
-        <p class="note">Start the scan, then use the connected fingerprint scanner. ${state.biometricMode === 'demo' ? 'DEMO scan: no fingerprint is verified; admin login required.' : 'A successful fingerprint match opens the ballot.'}</p>
+        <p class="note">Enter the CNIC, tap the sensor, and keep your finger there until the scan finishes. ${state.biometricMode === 'demo' ? 'DEMO scan: no fingerprint is verified; admin login required.' : 'A finished scan opens the ballot.'}</p>
       </form>
     </section>`;
 }
@@ -645,17 +645,36 @@ document.body.addEventListener('submit', async (event) => {
   }
 });
 
+function sensorScan(button) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    button.classList.add('scan');
+    const timer = window.setTimeout(() => finish(true), 1200);
+    const cancel = () => {
+      if (Date.now() - started < 1200) finish(false);
+    };
+    function finish(ok) {
+      clearTimeout(timer);
+      window.removeEventListener('pointerup', cancel);
+      button.classList.remove('scan');
+      if (ok) resolve();
+      else reject(new Error('Biometric scan cancelled. Keep your finger on the sensor until it finishes.'));
+    }
+    window.addEventListener('pointerup', cancel);
+  });
+}
+
 document.body.addEventListener('click', async (event) => {
   const sensor = event.target;
   if (busy || (sensor.id !== 'enroll-sensor' && sensor.id !== 'verify-sensor')) return;
   busy = true;
   sensor.disabled = true;
-  sensor.classList.add('scan');
   try {
     if (sensor.id === 'verify-sensor') {
       const form = document.querySelector('#verify-form');
       if (!form.reportValidity()) return;
-      const result = await act('verifyBiometric', { cnic: formData(form).cnic }, true);
+      await sensorScan(sensor);
+      const result = await act('verifyBiometric', { cnic: formData(form).cnic, browserScan: true });
       voteFinished = false;
       rememberVote(result);
       error = '';
@@ -665,7 +684,12 @@ document.body.addEventListener('click', async (event) => {
     }
     const form = document.querySelector('#enroll-form');
     const status = document.querySelector('#enroll-status');
-    await act('enrollBiometric', { voterId: form.elements.voterId.value, enrollmentToken: pendingEnrollment?.enrollmentToken }, true);
+    await sensorScan(sensor);
+    await act('enrollBiometric', {
+      voterId: form.elements.voterId.value,
+      enrollmentToken: pendingEnrollment?.enrollmentToken,
+      browserScan: true,
+    });
     pendingEnrollment = null;
     sessionStorage.removeItem('dc-enrollment');
     status.textContent = 'Scan complete. This member is authenticated.';

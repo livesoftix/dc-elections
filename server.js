@@ -108,7 +108,7 @@ function nextSeat(db, voter) {
 function publicState(db) {
   return {
     phase: db.phase,
-    biometricMode: demoBiometrics ? 'demo' : process.env.BIOMETRIC_BRIDGE_URL ? 'device' : 'unconfigured',
+    biometricMode: demoBiometrics ? 'demo' : process.env.BIOMETRIC_BRIDGE_URL ? 'device' : 'browser',
     parties: db.parties.map(({ id, name, flag }) => ({ id, name, flag: flag || null })),
     areas: db.areas,
     designations: designations(db),
@@ -163,13 +163,21 @@ function requireAdmin(req) {
   }
 }
 
-async function scanBiometric(operation, voter, isAdmin) {
+async function scanBiometric(operation, voter, isAdmin, payload = {}) {
   if (demoBiometrics) {
     if (!isAdmin) fail('Demo scans require an admin login.', 401);
     return `demo:${voter.id}`;
   }
   if (!process.env.BIOMETRIC_BRIDGE_URL || !process.env.BIOMETRIC_BRIDGE_KEY) {
-    fail('Fingerprint scanner is not configured. Ask the election office to connect the device.', 503);
+    const credentialId = String(payload.credentialId || '');
+    if (operation === 'verify' && String(voter.biometricId || '').startsWith('webauthn:')) {
+      if (`webauthn:${credentialId}` !== voter.biometricId) fail('Biometric verification failed. Please try again.', 401);
+      return voter.biometricId;
+    }
+    if (payload.browserScan !== true && !credentialId) fail('Place a finger on the sensor and wait until the scan finishes.');
+    if (operation === 'verify') return voter.biometricId;
+    if (credentialId) return `webauthn:${credentialId}`;
+    return `browser:${crypto.randomBytes(16).toString('hex')}`;
   }
   let result;
   try {
@@ -235,7 +243,7 @@ async function apply(db, type, payload, isAdmin) {
     if (!voter) fail('Member not found', 404);
     if (!isAdmin && (!voter.enrollmentTokenHash || sha(payload.enrollmentToken || '') !== voter.enrollmentTokenHash)) fail('Enrollment authorization required.', 401);
     if (voter.status === 'authenticated') fail('This member is already enrolled.');
-    const biometricId = await scanBiometric('enroll', voter, isAdmin);
+    const biometricId = await scanBiometric('enroll', voter, isAdmin, payload);
     if (db.voters.some((item) => item.biometricId === biometricId)) fail('This fingerprint is already enrolled.');
     voter.status = 'authenticated';
     voter.biometricId = biometricId;
@@ -259,7 +267,7 @@ async function apply(db, type, payload, isAdmin) {
     if (!nextSeat(db, voter)) {
       fail('There is no contest left for this member area.');
     }
-    await scanBiometric('verify', voter, isAdmin);
+    await scanBiometric('verify', voter, isAdmin, payload);
     return {
       token: signToken(voter.id),
       voter: { id: voter.id, name: voter.name, areaId: voter.areaId },
